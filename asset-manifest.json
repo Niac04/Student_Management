@@ -1,0 +1,15 @@
+{
+  "files": {
+    "main.css": "/nexus-collection/static/css/main.fc02a7cc.css",
+    "main.js": "/nexus-collection/static/js/main.567f7e3e.js",
+    "static/js/453.3926ccab.chunk.js": "/nexus-collection/static/js/453.3926ccab.chunk.js",
+    "index.html": "/nexus-collection/index.html",
+    "main.fc02a7cc.css.map": "/nexus-collection/static/css/main.fc02a7cc.css.map",
+    "main.567f7e3e.js.map": "/nexus-collection/static/js/main.567f7e3e.js.map",
+    "453.3926ccab.chunk.js.map": "/nexus-collection/static/js/453.3926ccab.chunk.js.map"
+  },
+  "entrypoints": [
+    "static/css/main.fc02a7cc.css",
+    "static/js/main.567f7e3e.js"
+  ]
+}

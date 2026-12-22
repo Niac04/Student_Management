@@ -1,5 +1,7 @@
-import { Student } from "../models/index.js";
+import { Attendance, Student } from "../models/index.js";
 import { notifyStudent } from "../services/mailService.js";
+import toCsv from "../utils/csv.js";
+import { result } from "../utils/grades.js";
 import HttpError from "../utils/httpError.js";
 import listOptions from "../utils/listOptions.js";
 import { readId, validate } from "../utils/validateInput.js";
@@ -47,4 +49,34 @@ export async function getStudentCourses(req, res) {
   const student = await findStudent(req.params.id);
   const courses = await student.getCourses({ joinTableAttributes: [], order: [["title", "ASC"]] });
   res.json({ success: true, total: courses.length, data: courses });
+}
+
+// One student's results and attendance on every course.
+export async function getReport(req, res) {
+  const student = await findStudent(req.params.id);
+  const [courses, marks] = await Promise.all([
+    student.getCourses({ order: [["title", "ASC"]] }),
+    Attendance.findAll({ where: { studentId: student.id } }),
+  ]);
+  res.json({
+    success: true,
+    data: {
+      student,
+      courses: courses.map((c) => {
+        const attendance = { present: 0, late: 0, absent: 0 };
+        for (const mark of marks) if (mark.courseId === c.id) attendance[mark.status]++;
+        const { caScore, examScore } = c.Enrollment;
+        return { id: c.id, code: c.code, title: c.title, instructor: c.instructor, caScore, examScore, ...result(c.Enrollment), attendance };
+      }),
+    },
+  });
+}
+
+export async function exportStudents(req, res) {
+  const students = await Student.findAll({ order: [["name", "ASC"]] });
+  const columns = {
+    Name: "name", "Matric number": "matricNumber", Age: "age", Department: "department",
+    Email: "email", "Parent's name": "parentName", "Parent's phone": "parentPhone",
+  };
+  res.attachment("students.csv").type("text/csv").send(toCsv(columns, students));
 }

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
-import { DataTypes, Sequelize } from "sequelize";
+import { Sequelize } from "sequelize";
 
 dotenv.config({ quiet: true });
 
@@ -26,13 +26,17 @@ function connect() {
 
 export const sequelize = connect();
 
-// Databases made before matric numbers existed need the column added once.
+// Adds columns that newer versions introduced, so older databases keep working.
+// Every such column must allow empty values.
 async function addMissingColumns() {
   const tables = sequelize.getQueryInterface();
-  if (!(await tables.tableExists("students"))) return;
-  const columns = await tables.describeTable("students");
-  if (!columns.matricNumber) {
-    await tables.addColumn("students", "matricNumber", { type: DataTypes.STRING, allowNull: true });
+  for (const model of Object.values(sequelize.models)) {
+    const table = model.getTableName();
+    if (!(await tables.tableExists(table))) continue;
+    const existing = await tables.describeTable(table);
+    for (const [name, attribute] of Object.entries(model.getAttributes())) {
+      if (!existing[name]) await tables.addColumn(table, name, { type: attribute.type, allowNull: true });
+    }
   }
 }
 

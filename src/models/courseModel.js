@@ -8,6 +8,8 @@ const Course = sequelize.define(
     title: { type: DataTypes.STRING, allowNull: false },
     code: { type: DataTypes.STRING, allowNull: false, unique: true },
     instructor: { type: DataTypes.STRING, allowNull: false },
+    // The account that may manage this course. Empty when only an admin may.
+    teacherId: { type: DataTypes.INTEGER, allowNull: true },
   },
   { timestamps: true, tableName: "courses" }
 );

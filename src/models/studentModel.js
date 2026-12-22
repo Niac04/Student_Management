@@ -10,6 +10,8 @@ const Student = sequelize.define(
     age: { type: DataTypes.INTEGER, allowNull: false },
     department: { type: DataTypes.STRING, allowNull: false },
     email: { type: DataTypes.STRING, allowNull: false, unique: true },
+    parentName: { type: DataTypes.STRING, allowNull: true },
+    parentPhone: { type: DataTypes.STRING, allowNull: true },
   },
   {
     timestamps: true,

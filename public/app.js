@@ -1,87 +1,143 @@
-const $ = (id) => document.getElementById(id);
-const PAGE_SIZE = 20;
+import { $, api, closeDialog, el, field, onLoggedOut, openDialog, readFields, showErrors } from "./ui.js";
+import { openAttendance, openPlaces, openReport, openScores } from "./registers.js";
 
+const PAGE_SIZE = 20;
+let user = null;
+let school = null;
+let departments = [];
+const isAdmin = () => user?.role === "admin";
+const mayRun = (course) => isAdmin() || course.teacherId === user.id;
+
+// --- What each tab shows ---
 const KINDS = {
   students: {
-    one: "student",
+    label: "Students", one: "student", many: "students", mayAdd: isAdmin,
     searchHint: "Name, matric number, department or email",
-    fields: [
-      { name: "name", label: "Name", autocomplete: "off" },
-      { name: "matricNumber", label: "Matric number", note: " (optional)" },
-      { name: "age", label: "Age", type: "number" },
-      { name: "department", label: "Department", list: "departments" },
-      { name: "email", label: "Email", type: "email" },
-    ],
+    columns: [["Name", "name"], ["Matric number", "matricNumber"], ["Department", "department"], ["Email", "email"]],
     title: (r) => r.name,
-    linkLabel: "Courses",
+    fields: () => [
+      { name: "name", label: "Name" },
+      { name: "matricNumber", label: "Matric number", optional: true },
+      { name: "age", label: "Age", type: "number" },
+      { name: "department", label: "Department", suggestions: departments },
+      { name: "email", label: "Email", type: "email" },
+      { name: "parentName", label: "Parent's name", optional: true },
+      { name: "parentPhone", label: "Parent's phone", type: "tel", optional: true },
+    ],
+    actions: (r) => [
+      ["Report", () => openReport(r, school.schoolName)],
+      ["Courses", () => openPlaces(r, true, mayRun)],
+      ...(isAdmin() ? [["Edit", () => openEdit(r)], ["Delete", () => openDelete(r)]] : []),
+    ],
+    warning: "This removes the student, their scores and their attendance for good. It cannot be undone.",
   },
   courses: {
-    one: "course",
+    label: "Courses", one: "course", many: "courses", mayAdd: isAdmin,
     searchHint: "Title, code or instructor",
-    fields: [
-      { name: "title", label: "Title" },
-      { name: "code", label: "Code" },
-      { name: "instructor", label: "Instructor" },
-    ],
+    columns: [["Title", "title"], ["Code", "code"], ["Instructor", "instructor"]],
     title: (r) => r.title,
-    linkLabel: "Students",
+    actions: (r) => [
+      ...(mayRun(r) ? [["Attendance", () => openAttendance(r)], ["Scores", () => openScores(r)]] : []),
+      ["Students", () => openPlaces(r, false, mayRun)],
+      ...(isAdmin() ? [["Edit", () => openEdit(r)], ["Delete", () => openDelete(r)]] : []),
+    ],
+    warning: "This removes the course with all its scores and attendance for good. It cannot be undone.",
+  },
+  users: {
+    label: "Teachers", one: "account", many: "accounts", mayAdd: isAdmin, adminOnly: true,
+    searchHint: "Name or email",
+    columns: [["Name", "name"], ["Email", "email"], ["Role", (r) => (r.role === "admin" ? "Admin" : "Teacher")], ["Can log in", (r) => (r.active ? "Yes" : "No")]],
+    title: (r) => r.name,
+    actions: (r) => [["Edit", () => openEdit(r)], ...(r.id === user.id ? [] : [["Reset password", () => openReset(r)]])],
   },
 };
+const ROLES = [["teacher", "Teacher"], ["admin", "Admin"]];
+const state = { kind: "students", page: 1, request: 0 };
 
-const state = { kind: "students", page: 1, total: 0, request: 0 };
-
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children); // text is always added as text, never as HTML
-  return node;
+// --- Before logging in ---
+function showGate({ title, hint, fields, go, onSubmit }) {
+  closeDialog();
+  $("app").hidden = true;
+  $("gate").hidden = false;
+  $("rows").replaceChildren();
+  $("gate-title").textContent = title;
+  $("gate-hint").textContent = hint;
+  $("gate-problem").textContent = "";
+  $("gate-go").textContent = go;
+  $("gate-fields").replaceChildren(...fields.map((f) => field(f)));
+  const form = $("gate-form");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if ($("gate-go").disabled) return;
+    $("gate-go").disabled = true;
+    try {
+      await onSubmit(readFields(form, fields));
+      await start();
+    } catch (err) {
+      showErrors(form, fields, $("gate-problem"), err);
+    }
+    $("gate-go").disabled = false;
+  };
+  form.elements[fields[0].name].focus();
 }
 
-// --- Talking to the API ---
-function readKey() {
-  try { return sessionStorage.getItem("apiKey") ?? ""; } catch { return ""; }
-}
-let apiKey = readKey();
-let unlocking = null;
+const newPassword = { name: "password", label: "New password, at least 10 characters", type: "password", autocomplete: "new-password" };
+const currentPassword = { name: "current", label: "Current password", type: "password", autocomplete: "current-password" };
 
-// Asks for the key once, however many requests are waiting for it.
-function askForKey(message) {
-  unlocking ??= new Promise((resolve) => {
-    $("key-problem").textContent = message;
-    $("key").showModal();
-    $("key-form").onsubmit = (e) => {
-      e.preventDefault();
-      apiKey = $("key-input").value;
-      try { sessionStorage.setItem("apiKey", apiKey); } catch { /* kept in memory only */ }
-      $("key-input").value = "";
-      $("key").close();
-      unlocking = null;
-      resolve();
-    };
-  });
-  return unlocking;
-}
-$("key").addEventListener("cancel", (e) => e.preventDefault());
+const showLogin = (hint = "Log in to continue.") => showGate({
+  title: school.schoolName, hint, go: "Log in",
+  fields: [
+    { name: "email", label: "Email", type: "email", autocomplete: "username" },
+    { name: "password", label: "Password", type: "password", autocomplete: "current-password" },
+  ],
+  onSubmit: (body) => api("auth/login", "POST", body),
+});
 
-async function api(path, method = "GET", body) {
-  const usedKey = apiKey;
-  let res;
-  try {
-    res = await fetch(`/api/${path}`, {
-      method,
-      headers: { ...(body && { "Content-Type": "application/json" }), ...(usedKey && { "x-api-key": usedKey }) },
-      body: body && JSON.stringify(body),
-    });
-  } catch {
-    throw new Error("Could not reach the server. Check that it is still running.");
-  }
-  if (res.status === 401) {
-    if (usedKey === apiKey) await askForKey(usedKey ? "That key did not work. Try again." : "");
-    return api(path, method, body);
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.message ?? "Something went wrong."), { fields: data.errors ?? {} });
-  return data;
+const showSetup = () => showGate({
+  title: "Create the admin account", go: "Create account",
+  hint: "This is the first time the app has run. The setup code is in the terminal window where you started it.",
+  fields: [
+    { name: "code", label: "Setup code" },
+    { name: "name", label: "Your name", autocomplete: "name" },
+    { name: "email", label: "Email", type: "email", autocomplete: "username" },
+    { ...newPassword, label: "Password, at least 10 characters" },
+  ],
+  onSubmit: (body) => api("auth/setup", "POST", body),
+});
+
+const showFirstPassword = () => showGate({
+  title: `Welcome, ${user.name}`, go: "Save password",
+  hint: "Choose your own password. Nobody else will know it.",
+  fields: [{ ...currentPassword, label: "Temporary password you were given" }, newPassword],
+  onSubmit: (body) => api("auth/password", "PUT", body),
+});
+
+function applySchool() {
+  document.title = school.schoolName;
+  $("school").textContent = school.schoolName;
+  document.documentElement.style.setProperty("--main", school.colour);
 }
+
+async function start() {
+  const { data } = await api("auth/status");
+  ({ user, school } = data);
+  applySchool();
+  if (data.needsSetup) return showSetup();
+  if (!user) return showLogin();
+  if (user.mustChangePassword) return showFirstPassword();
+  $("gate").hidden = true;
+  $("gate-fields").replaceChildren(); // do not keep the typed password around
+  $("app").hidden = false;
+  $("who").textContent = user.name;
+  $("tabs").replaceChildren(
+    ...Object.entries(KINDS).filter(([, k]) => !k.adminOnly || isAdmin())
+      .map(([name, k]) => el("button", { type: "button", className: "tab", textContent: k.label, dataset: { kind: name }, onclick: () => showKind(name) })),
+    ...(isAdmin() ? [el("button", { type: "button", className: "tab", textContent: "School", onclick: openSchool })] : [])
+  );
+  $("mine").checked = !isAdmin();
+  showKind(isAdmin() ? "students" : "courses");
+}
+onLoggedOut(() => { if (user) { user = null; showLogin("You have been logged out. Log in again to continue."); } });
 
 // --- The list ---
 function showProblem(message) {
@@ -95,8 +151,10 @@ async function load() {
   const query = new URLSearchParams({ page: state.page, limit: PAGE_SIZE });
   const search = $("search").value.trim();
   const department = state.kind === "students" ? $("department").value : "";
+  const mine = state.kind === "courses" && !isAdmin() && $("mine").checked;
   if (search) query.set("search", search);
   if (department) query.set("department", department);
+  if (mine) query.set("mine", "1");
 
   let result;
   try {
@@ -110,14 +168,13 @@ async function load() {
   if (state.page > pages) { state.page = pages; return load(); }
 
   showProblem("");
-  state.total = result.total;
-  $("count").textContent = `${result.total} ${kind.one}${result.total === 1 ? "" : "s"}${search || department ? " found" : ""}`;
-  $("head").replaceChildren(...kind.fields.map((f) => el("th", { scope: "col", textContent: f.label })), el("th", { scope: "col", ariaLabel: "Actions" }));
+  $("count").textContent = `${result.total} ${result.total === 1 ? kind.one : kind.many}${search || department ? " found" : ""}`;
+  $("head").replaceChildren(...kind.columns.map(([label]) => el("th", { scope: "col", textContent: label })), el("th", { scope: "col", ariaLabel: "Actions" }));
   $("rows").replaceChildren(...result.data.map(row));
   $("empty").hidden = result.total > 0;
-  $("empty").textContent = search || department
-    ? `No ${state.kind} match. Try a shorter search or another department.`
-    : `No ${state.kind} yet. Press "Add ${kind.one}" to create the first one.`;
+  $("empty").textContent = search || department ? `No ${kind.many} match. Try a shorter search${state.kind === "students" ? " or another department" : ""}.`
+    : mine ? "No courses are assigned to you yet. Ask your admin to add you to one."
+    : kind.mayAdd() ? `No ${kind.many} yet. Press "Add ${kind.one}" to create the first one.` : `No ${kind.many} yet.`;
   $("pager").hidden = pages === 1;
   $("page").textContent = `Page ${state.page} of ${pages}`;
   $("prev").disabled = state.page === 1;
@@ -127,157 +184,179 @@ async function load() {
 function row(record) {
   const kind = KINDS[state.kind];
   const title = kind.title(record);
-  const action = (text, onclick) => el("button", { type: "button", textContent: text, ariaLabel: `${text}: ${title}`, onclick });
-  const cells = kind.fields.map((f, i) => {
-    const cell = el("td", { textContent: record[f.name] ?? "None" });
-    if (i) cell.dataset.label = f.label;
-    return cell;
-  });
-  return el("tr", {}, ...cells, el("td", {}, el("div", { className: "row-actions" },
-    action(kind.linkLabel, () => openLinks(record)),
-    action("Edit", () => openEdit(record)),
-    action("Delete", () => openConfirm(record)))));
+  return el("tr", {},
+    ...kind.columns.map(([label, key], i) => el("td", {
+      textContent: (typeof key === "function" ? key(record) : record[key]) ?? "None",
+      dataset: i ? { label } : {},
+    })),
+    el("td", {}, el("div", { className: "row-actions" }, ...kind.actions(record).map(([text, run]) => el("button", {
+      type: "button", textContent: text, ariaLabel: `${text}: ${title}`,
+      async onclick() {
+        try { await run(); } catch (err) { showProblem(err.message); }
+      },
+    })))));
 }
 
 // Department choices come from the records themselves.
 async function loadDepartments() {
   const { data } = await api("students");
-  const names = [...new Set(data.map((s) => s.department))].sort((a, b) => a.localeCompare(b));
+  departments = [...new Set(data.map((s) => s.department))].sort((a, b) => a.localeCompare(b));
   const chosen = $("department").value;
-  $("department").replaceChildren(el("option", { value: "", textContent: "All departments" }), ...names.map((n) => el("option", { value: n, textContent: n })));
-  $("department").value = names.includes(chosen) ? chosen : "";
-  return names;
+  $("department").replaceChildren(el("option", { value: "", textContent: "All departments" }), ...departments.map((n) => el("option", { value: n, textContent: n })));
+  $("department").value = departments.includes(chosen) ? chosen : "";
 }
 
 async function refresh() {
-  try { await loadDepartments(); } catch { /* load() reports the problem */ }
+  if (state.kind === "students") {
+    try { await loadDepartments(); } catch { /* load() reports the problem */ }
+  }
   await load();
 }
 
 function showKind(name) {
+  const kind = KINDS[name];
   state.kind = name;
   state.page = 1;
-  document.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-pressed", t.dataset.kind === name));
+  document.querySelectorAll(".tab[data-kind]").forEach((t) => t.setAttribute("aria-pressed", t.dataset.kind === name));
   $("search").value = "";
-  $("search").placeholder = KINDS[name].searchHint;
+  $("search").placeholder = kind.searchHint;
   $("department-wrap").hidden = name !== "students";
-  $("add").textContent = `Add ${KINDS[name].one}`;
+  $("mine-wrap").hidden = name !== "courses" || isAdmin();
+  $("export").hidden = name !== "students" || !isAdmin();
+  $("add").hidden = !kind.mayAdd();
+  $("add").textContent = `Add ${kind.one}`;
   refresh();
 }
 
-// --- Add and edit ---
-function openEdit(record) {
-  const kind = KINDS[state.kind];
-  $("edit-title").textContent = record ? `Edit ${kind.title(record)}` : `Add ${kind.one}`;
-  $("edit-problem").textContent = "";
-  $("fields").replaceChildren(...kind.fields.map((f) => {
-    const input = el("input", { name: f.name, type: f.type ?? "text", value: record?.[f.name] ?? "", autocomplete: "off" });
-    input.setAttribute("aria-describedby", `${f.name}-problem`);
-    if (f.type === "number") Object.assign(input, { min: 1, max: 120, step: 1 });
-    if (f.list) input.setAttribute("list", f.list);
-    return el("label", {}, el("span", { textContent: f.label + (f.note ?? "") }), input, el("p", { className: "field-problem", id: `${f.name}-problem` }));
-  }));
-  if (state.kind === "students") {
-    const names = [...$("department").options].map((o) => o.value).filter(Boolean);
-    $("fields").append(el("datalist", { id: "departments" }, ...names.map((value) => el("option", { value }))));
+// --- Add, edit and delete ---
+async function openEdit(record) {
+  const kindName = state.kind;
+  const kind = KINDS[kindName];
+  let fields;
+  if (kindName === "courses") {
+    const { data } = await api("users");
+    const teachers = data.filter((u) => u.active || u.id === record?.teacherId);
+    fields = [
+      { name: "title", label: "Title" },
+      { name: "code", label: "Code" },
+      { name: "teacherId", label: "Teacher", number: true, options: [["", "Nobody with an account"], ...teachers.map((t) => [String(t.id), t.name])] },
+      { name: "instructor", label: "Instructor's name" },
+    ];
+  } else if (kindName === "users") {
+    fields = [{ name: "name", label: "Name" }, { name: "email", label: "Email", type: "email" }, { name: "role", label: "Role", options: ROLES }];
+    if (record) fields.push({ name: "active", label: "Can log in", options: [["true", "Yes"], ["false", "No"]] });
+  } else {
+    fields = kind.fields();
   }
 
-  $("edit-form").onsubmit = async (e) => {
-    e.preventDefault();
-    const save = $("edit-form").querySelector("[type=submit]");
-    if (save.disabled) return;
-    const body = {};
-    for (const f of kind.fields) {
-      const value = $("edit-form").elements[f.name].value;
-      body[f.name] = f.type === "number" ? (value === "" ? null : Number(value)) : value;
-    }
-    save.disabled = true;
-    try {
-      await api(record ? `${state.kind}/${record.id}` : state.kind, record ? "PUT" : "POST", body);
-      $("edit").close();
-      await refresh();
-    } catch (err) {
-      const problems = err.fields ?? {};
-      for (const f of kind.fields) {
-        $(`${f.name}-problem`).textContent = problems[f.name] ?? "";
-        $("edit-form").elements[f.name].setAttribute("aria-invalid", Boolean(problems[f.name]));
+  openDialog({
+    title: record ? `Edit ${kind.title(record)}` : `Add ${kind.one}`,
+    fields,
+    action: "Save",
+    body: fields.map((f) => field(f, record?.[f.name] === undefined || record[f.name] === null ? undefined : String(record[f.name]))),
+    async onSubmit(form) {
+      const body = readFields(form, fields);
+      if ("active" in body) body.active = body.active === "true";
+      const result = await api(record ? `${kindName}/${record.id}` : kindName, record ? "PUT" : "POST", body);
+      if (record && kindName === "users" && record.id === user.id) {
+        user = result.data;
+        $("who").textContent = user.name;
       }
-      $("edit-problem").textContent = Object.keys(problems).length ? "" : err.message;
-      $("edit-form").querySelector('[aria-invalid="true"]')?.focus();
-    } finally {
-      save.disabled = false;
-    }
-  };
-  $("edit").showModal();
-}
+      await refresh();
+      if (result.temporaryPassword) { showTemporary(result); return true; }
+    },
+  });
 
-// --- Who is on which course ---
-async function openLinks(record) {
-  const fromStudent = state.kind === "students";
-  const other = fromStudent ? "courses" : "students";
-  $("links-title").textContent = fromStudent ? `Courses for ${record.name}` : `Students on ${record.title}`;
-  $("links-hint").textContent = "Tick to add, untick to remove. Changes save straight away.";
-  $("links-problem").textContent = "";
-  $("links-list").replaceChildren(el("p", { textContent: "Loading" }));
-  $("links").showModal();
-  try {
-    const [all, current] = await Promise.all([api(other), api(`${state.kind}/${record.id}/${other}`)]);
-    const joined = new Set(current.data.map((r) => r.id));
-    $("links-list").replaceChildren(...all.data.map((item) => {
-      const box = el("input", { type: "checkbox", checked: joined.has(item.id) });
-      box.onchange = async () => {
-        box.disabled = true;
-        $("links-problem").textContent = "";
-        const [course, student] = fromStudent ? [item, record] : [record, item];
-        try {
-          await api(`courses/${course.id}/enroll/${student.id}`, box.checked ? "POST" : "DELETE");
-        } catch (err) {
-          box.checked = !box.checked;
-          $("links-problem").textContent = err.message;
-        }
-        box.disabled = false;
-        box.focus();
-      };
-      return el("label", {}, box, el("span", { textContent: fromStudent ? `${item.code}: ${item.title}` : `${item.name}, ${item.department}` }));
-    }));
-    if (!all.data.length) $("links-list").replaceChildren(el("p", { textContent: `There are no ${other} yet. Add one first.` }));
-  } catch (err) {
-    $("links-list").replaceChildren();
-    $("links-problem").textContent = err.message;
+  // The name comes from the account when a teacher is chosen.
+  if (kindName === "courses") {
+    const form = $("dialog-form");
+    const sync = () => {
+      const { teacherId, instructor } = form.elements;
+      instructor.readOnly = teacherId.value !== "";
+      if (teacherId.value) instructor.value = teacherId.selectedOptions[0].textContent;
+    };
+    form.elements.teacherId.onchange = sync;
+    sync();
   }
 }
 
-// --- Delete ---
-function openConfirm(record) {
-  const kind = KINDS[state.kind];
-  $("confirm-title").textContent = `Delete ${kind.title(record)}?`;
-  $("confirm-text").textContent = `This removes the ${kind.one} and every course link for good. It cannot be undone.`;
-  $("confirm-problem").textContent = "";
-  $("confirm-yes").onclick = async () => {
-    $("confirm-yes").disabled = true;
-    try {
-      await api(`${state.kind}/${record.id}`, "DELETE");
-      $("confirm").close();
-      await refresh();
-    } catch (err) {
-      $("confirm-problem").textContent = err.message;
-    }
-    $("confirm-yes").disabled = false;
-  };
-  $("confirm").showModal();
+function showTemporary({ data, temporaryPassword }) {
+  openDialog({
+    title: `Password for ${data.name}`,
+    close: "Done",
+    body: [
+      el("p", { textContent: `Give this to ${data.name} privately. They log in with ${data.email} and will choose their own password straight away.` }),
+      el("p", { className: "secret", textContent: temporaryPassword }),
+      el("p", { className: "hint", textContent: "It is shown only once. If it gets lost, press Reset password to make a new one." }),
+    ],
+  });
 }
+
+const openReset = (record) => openDialog({
+  title: `Reset the password for ${record.name}?`,
+  action: "Reset password",
+  body: [el("p", { textContent: "Their old password stops working and they are logged out everywhere. You will get a new temporary password to give them." })],
+  async onSubmit() {
+    showTemporary(await api(`users/${record.id}/reset`, "POST"));
+    return true;
+  },
+});
+
+function openDelete(record) {
+  const kindName = state.kind;
+  const kind = KINDS[kindName];
+  openDialog({
+    title: `Delete ${kind.title(record)}?`,
+    action: "Delete", danger: true, close: "Keep it",
+    body: [el("p", { textContent: kind.warning })],
+    async onSubmit() {
+      await api(`${kindName}/${record.id}`, "DELETE");
+      await refresh();
+    },
+  });
+}
+
+// --- School and account ---
+function openSchool() {
+  const fields = [{ name: "schoolName", label: "School name" }, { name: "colour", label: "Main colour", type: "color" }];
+  openDialog({
+    title: "Your school", fields, action: "Save",
+    body: fields.map((f) => field(f, school[f.name])),
+    async onSubmit(form) {
+      ({ data: school } = await api("settings", "PUT", readFields(form, fields)));
+      applySchool();
+    },
+  });
+}
+
+$("password").onclick = () => {
+  const fields = [currentPassword, newPassword];
+  openDialog({
+    title: "Change password", fields, action: "Save",
+    body: [...fields.map((f) => field(f)), el("p", { className: "hint", textContent: "This logs you out on every other device." })],
+    onSubmit: async (form) => { await api("auth/password", "PUT", readFields(form, fields)); },
+  });
+};
+$("logout").onclick = async () => {
+  try {
+    await api("auth/logout", "POST");
+    await start();
+  } catch (err) {
+    showProblem(err.message);
+  }
+};
 
 // --- Wiring ---
-document.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => b.closest("dialog").close(); });
-document.querySelectorAll(".tab").forEach((t) => { t.onclick = () => showKind(t.dataset.kind); });
-$("add").onclick = () => openEdit();
+$("add").onclick = () => openEdit().catch((err) => showProblem(err.message));
 $("prev").onclick = () => { state.page--; load(); };
 $("next").onclick = () => { state.page++; load(); };
-$("department").onchange = () => { state.page = 1; load(); };
+$("department").onchange = $("mine").onchange = () => { state.page = 1; load(); };
 let typing;
 $("search").oninput = () => {
   clearTimeout(typing);
   typing = setTimeout(() => { state.page = 1; load(); }, 250);
 };
 
-showKind("students");
+start().catch((err) => {
+  document.body.prepend(el("p", { className: "problem", textContent: err.message, attrs: { role: "alert" } }));
+});

@@ -2,7 +2,7 @@
   "info": {
     "name": "Student Management API",
     "_postman_id": "a1b2c3d4-5678-90ab-cdef-1234567890ab",
-    "description": "Student Management API. Set baseUrl, and apiKey if the server uses one.",
+    "description": "Student Management API. Set API_KEY in the .env file of the server, then put the same value in the apiKey variable here.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -133,6 +133,32 @@
             ],
             "url": "{{baseUrl}}/api/students/{{studentId}}/courses"
           }
+        },
+        {
+          "name": "Report for a student",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/students/{{studentId}}/report"
+          }
+        },
+        {
+          "name": "Export students",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/students/export"
+          }
         }
       ]
     },
@@ -257,6 +283,113 @@
               }
             ],
             "url": "{{baseUrl}}/api/courses/{{courseId}}/enroll/{{studentId}}"
+          }
+        },
+        {
+          "name": "Get attendance",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/courses/{{courseId}}/attendance?date=2026-12-01"
+          }
+        },
+        {
+          "name": "Save attendance",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/courses/{{courseId}}/attendance",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"date\": \"2026-12-01\",\n  \"records\": [\n    {\n      \"studentId\": 1,\n      \"status\": \"present\"\n    }\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Get scores",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/courses/{{courseId}}/scores"
+          }
+        },
+        {
+          "name": "Save scores",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/courses/{{courseId}}/scores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"records\": [\n    {\n      \"studentId\": 1,\n      \"caScore\": 32,\n      \"examScore\": 45\n    }\n  ]\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Accounts",
+      "item": [
+        {
+          "name": "List accounts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/users"
+          }
+        },
+        {
+          "name": "Add teacher",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/users",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Tola Ade\",\n  \"email\": \"tola@example.com\",\n  \"role\": \"teacher\"\n}"
+            }
           }
         }
       ]

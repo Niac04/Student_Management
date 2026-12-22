@@ -1,103 +1,50 @@
-import Student from "../models/studentModel.js";
-import { validateStudent } from "../utils/validateInput.js";
-import { sendEmail } from "../utils/emailService.js";
+import { Student } from "../models/index.js";
+import { notifyStudent } from "../services/mailService.js";
+import HttpError from "../utils/httpError.js";
+import listOptions from "../utils/listOptions.js";
+import { readId, validate } from "../utils/validateInput.js";
 
-export const getStudents = async (req, res, next) => {
-  try {
-    const students = await Student.findAll();
-    res.json({ success: true, data: students });
-  } catch (err) {
-    next(err);
-  }
-};
+// Express 5 sends errors from async handlers to the error handler by itself.
 
-export const getStudent = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const student = await Student.findByPk(id);
-    if (!student)
-      return res
-        .status(404)
-        .json({ success: false, message: "Student not found" });
-    res.json({ success: true, data: student });
-  } catch (err) {
-    next(err);
-  }
-};
+export async function findStudent(id) {
+  const student = await Student.findByPk(readId(id, "student id"));
+  if (!student) throw new HttpError(404, "Student not found");
+  return student;
+}
 
-export const addStudent = async (req, res, next) => {
-  try {
-    const { valid, errors } = validateStudent(req.body);
-    if (!valid) return res.status(400).json({ success: false, errors });
+export async function getStudents(req, res) {
+  const { rows, count } = await Student.findAndCountAll(
+    listOptions(req.query, { searchIn: ["name", "matricNumber", "department", "email"], filters: ["department"] })
+  );
+  res.json({ success: true, total: count, data: rows });
+}
 
-    const existing = await Student.findOne({
-      where: { email: req.body.email },
-    });
-    if (existing)
-      return res
-        .status(409)
-        .json({ success: false, message: "Email already exists" });
+export async function getStudent(req, res) {
+  res.json({ success: true, data: await findStudent(req.params.id) });
+}
 
-    const student = await Student.create(req.body);
-    res.status(201).json({ success: true, data: student });
+export async function addStudent(req, res) {
+  const student = await Student.create(validate("student", req.body));
+  res.status(201).json({ success: true, data: student });
+  notifyStudent(student, "created");
+}
 
-    // Send welcome/notification email if email service configured
-    if (process.env.EMAIL_USER && process.env.EMAIL_PASS && student.email) {
-      const subject = `Welcome to Student Management, ${student.name}`;
-      const text = `Hi ${student.name},\n\nYou have been registered in the Student Management system.\n\nRegards,\nAdministration`;
-      // fire-and-forget; errors are handled inside sendEmail
-      sendEmail(student.email, subject, text);
-    }
-  } catch (err) {
-    next(err);
-  }
-};
+export async function updateStudent(req, res) {
+  const student = await findStudent(req.params.id);
+  await student.update(validate("student", req.body, { partial: true }));
+  res.json({ success: true, data: student });
+  notifyStudent(student, "updated");
+}
 
-export const updateStudent = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const { valid, errors } = validateStudent(req.body, { partial: true });
-    if (!valid) return res.status(400).json({ success: false, errors });
+export async function deleteStudent(req, res) {
+  const student = await findStudent(req.params.id);
+  await student.destroy();
+  res.json({ success: true, message: "Student deleted" });
+  notifyStudent(student, "deleted");
+}
 
-    const student = await Student.findByPk(id);
-    if (!student)
-      return res
-        .status(404)
-        .json({ success: false, message: "Student not found" });
-
-    await student.update(req.body);
-    res.json({ success: true, data: student });
-
-    // Notify student about the update if email configured
-    if (process.env.EMAIL_USER && process.env.EMAIL_PASS && student.email) {
-      const subject = `Your student record was updated`;
-      const text = `Hi ${student.name},\n\nYour student record has been updated. If you did not request this change, contact admin.\n\nRegards,\nAdministration`;
-      sendEmail(student.email, subject, text);
-    }
-  } catch (err) {
-    next(err);
-  }
-};
-
-export const deleteStudent = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const student = await Student.findByPk(id);
-    if (!student)
-      return res
-        .status(404)
-        .json({ success: false, message: "Student not found" });
-
-    await student.destroy();
-    res.json({ success: true, message: "Student deleted" });
-
-    // Optionally notify student about deletion (best-effort)
-    if (process.env.EMAIL_USER && process.env.EMAIL_PASS && student.email) {
-      const subject = `Your student record was removed`;
-      const text = `Hi ${student.name},\n\nYour student record has been removed from the Student Management system. If this was unexpected, contact admin.\n\nRegards,\nAdministration`;
-      sendEmail(student.email, subject, text);
-    }
-  } catch (err) {
-    next(err);
-  }
-};
+export async function getStudentCourses(req, res) {
+  const student = await findStudent(req.params.id);
+  const courses = await student.getCourses({ joinTableAttributes: [], order: [["title", "ASC"]] });
+  res.json({ success: true, total: courses.length, data: courses });
+}

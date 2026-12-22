@@ -1,78 +1,58 @@
-import Course from "../models/courseModel.js";
-import { validateCourse } from "../utils/validateInput.js";
+import { Course } from "../models/index.js";
+import HttpError from "../utils/httpError.js";
+import listOptions from "../utils/listOptions.js";
+import { readId, validate } from "../utils/validateInput.js";
+import { findStudent } from "./studentController.js";
 
-export const getCourses = async (req, res, next) => {
-  try {
-    const courses = await Course.findAll();
-    res.json({ success: true, data: courses });
-  } catch (err) {
-    next(err);
-  }
-};
+async function findCourse(id) {
+  const course = await Course.findByPk(readId(id, "course id"));
+  if (!course) throw new HttpError(404, "Course not found");
+  return course;
+}
 
-export const getCourse = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const course = await Course.findByPk(id);
-    if (!course)
-      return res
-        .status(404)
-        .json({ success: false, message: "Course not found" });
-    res.json({ success: true, data: course });
-  } catch (err) {
-    next(err);
-  }
-};
+export async function getCourses(req, res) {
+  const { rows, count } = await Course.findAndCountAll(
+    listOptions(req.query, { searchIn: ["title", "code", "instructor"] })
+  );
+  res.json({ success: true, total: count, data: rows });
+}
 
-export const addCourse = async (req, res, next) => {
-  try {
-    const { valid, errors } = validateCourse(req.body);
-    if (!valid) return res.status(400).json({ success: false, errors });
+export async function getCourse(req, res) {
+  res.json({ success: true, data: await findCourse(req.params.id) });
+}
 
-    const existing = await Course.findOne({ where: { code: req.body.code } });
-    if (existing)
-      return res
-        .status(409)
-        .json({ success: false, message: "Course code already exists" });
+export async function addCourse(req, res) {
+  res.status(201).json({ success: true, data: await Course.create(validate("course", req.body)) });
+}
 
-    const course = await Course.create(req.body);
-    res.status(201).json({ success: true, data: course });
-  } catch (err) {
-    next(err);
-  }
-};
+export async function updateCourse(req, res) {
+  const course = await findCourse(req.params.id);
+  await course.update(validate("course", req.body, { partial: true }));
+  res.json({ success: true, data: course });
+}
 
-export const updateCourse = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const { valid, errors } = validateCourse(req.body, { partial: true });
-    if (!valid) return res.status(400).json({ success: false, errors });
+export async function deleteCourse(req, res) {
+  await (await findCourse(req.params.id)).destroy();
+  res.json({ success: true, message: "Course deleted" });
+}
 
-    const course = await Course.findByPk(id);
-    if (!course)
-      return res
-        .status(404)
-        .json({ success: false, message: "Course not found" });
+export async function getCourseStudents(req, res) {
+  const course = await findCourse(req.params.id);
+  const students = await course.getStudents({ joinTableAttributes: [], order: [["name", "ASC"]] });
+  res.json({ success: true, total: students.length, data: students });
+}
 
-    await course.update(req.body);
-    res.json({ success: true, data: course });
-  } catch (err) {
-    next(err);
-  }
-};
+export async function enrollStudent(req, res) {
+  const course = await findCourse(req.params.courseId);
+  const student = await findStudent(req.params.studentId);
+  if (await course.hasStudent(student)) throw new HttpError(409, "Student is already on this course");
+  await course.addStudent(student);
+  res.status(201).json({ success: true, message: `${student.name} joined ${course.title}` });
+}
 
-export const deleteCourse = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const course = await Course.findByPk(id);
-    if (!course)
-      return res
-        .status(404)
-        .json({ success: false, message: "Course not found" });
-
-    await course.destroy();
-    res.json({ success: true, message: "Course deleted" });
-  } catch (err) {
-    next(err);
-  }
-};
+export async function unenrollStudent(req, res) {
+  const course = await findCourse(req.params.courseId);
+  const student = await findStudent(req.params.studentId);
+  if (!(await course.removeStudent(student))) throw new HttpError(404, "Student is not on this course");
+  res.json({ success: true, message: `${student.name} left ${course.title}` });
+}

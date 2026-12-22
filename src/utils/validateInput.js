@@ -1,49 +1,60 @@
-export const validateStudent = (payload = {}, options = {}) => {
-  const errors = {};
-  const { partial = false } = options;
+import HttpError from "./httpError.js";
 
-  if (!partial || payload.name !== undefined) {
-    if (!payload.name || typeof payload.name !== "string")
-      errors.name = "Name is required and must be a string";
-  }
-  if (!partial || payload.age !== undefined) {
-    if (payload.age === undefined || typeof payload.age !== "number")
-      errors.age = "Age is required and must be a number";
-  }
-  if (!partial || payload.department !== undefined) {
-    if (!payload.department || typeof payload.department !== "string")
-      errors.department = "Department is required and must be a string";
-  }
-  if (!partial || payload.email !== undefined) {
-    if (
-      !payload.email ||
-      typeof payload.email !== "string" ||
-      !payload.email.includes("@")
-    )
-      errors.email = "Valid email is required";
-  }
-
-  return { valid: Object.keys(errors).length === 0, errors };
+const text = (label, max = 100) => (value) => {
+  if (typeof value !== "string" || !value.trim()) return { error: `${label} is required` };
+  if (value.trim().length > max) return { error: `${label} must be ${max} characters or fewer` };
+  return { value: value.trim() };
 };
 
-export const validateCourse = (payload = {}, options = {}) => {
-  const errors = {};
-  const { partial = false } = options;
+const age = (value) =>
+  Number.isInteger(value) && value >= 1 && value <= 120
+    ? { value }
+    : { error: "Age must be a whole number from 1 to 120" };
 
-  if (!partial || payload.title !== undefined) {
-    if (!payload.title || typeof payload.title !== "string")
-      errors.title = "Title is required and must be a string";
-  }
-  if (!partial || payload.code !== undefined) {
-    if (!payload.code || typeof payload.code !== "string")
-      errors.code = "Code is required and must be a string";
-  }
-  if (!partial || payload.instructor !== undefined) {
-    if (!payload.instructor || typeof payload.instructor !== "string")
-      errors.instructor = "Instructor is required and must be a string";
-  }
+const email = (value) =>
+  typeof value === "string" && value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())
+    ? { value: value.trim().toLowerCase() }
+    : { error: "Enter a valid email address" };
 
-  return { valid: Object.keys(errors).length === 0, errors };
+// Optional: an empty value clears it.
+const matricNumber = (value) => {
+  if (value === null || (typeof value === "string" && !value.trim())) return { value: null };
+  const result = text("Matric number", 50)(value);
+  return result.error ? { error: "Matric number must be text, 50 characters or fewer" } : { value: result.value.toUpperCase() };
+};
+matricNumber.optional = true;
+
+const code = (value) => {
+  const result = text("Course code", 20)(value);
+  return result.error ? result : { value: result.value.toUpperCase() };
 };
 
-export default { validateStudent, validateCourse };
+const RULES = {
+  student: { name: text("Name"), matricNumber, age, department: text("Department"), email },
+  course: { title: text("Title"), code, instructor: text("Instructor") },
+};
+
+/**
+ * Returns only the known fields, cleaned up, so a request can never set an id
+ * or a date. With `partial`, fields that were not sent are left alone.
+ */
+export function validate(kind, body, { partial = false } = {}) {
+  const clean = {};
+  const errors = {};
+  for (const [field, rule] of Object.entries(RULES[kind])) {
+    const value = body?.[field];
+    if (value === undefined && (partial || rule.optional)) continue;
+    const result = rule(value);
+    if (result.error) errors[field] = result.error;
+    else clean[field] = result.value;
+  }
+  if (Object.keys(errors).length) throw new HttpError(400, "Please check the details you entered", errors);
+  if (!Object.keys(clean).length) throw new HttpError(400, "Nothing to update");
+  return clean;
+}
+
+export function readId(value, label = "id") {
+  const id = Number(value);
+  if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, `Invalid ${label}`);
+  return id;
+}

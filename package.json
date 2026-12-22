@@ -2,25 +2,24 @@
   "dependencies": {
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
-    "mongodb": "^6.20.0",
-    "mongoose": "^8.19.1",
     "mysql2": "^3.15.3",
-    "nodemailer": "^7.0.9",
+    "nodemailer": "^11.1.0",
     "sequelize": "^6.37.7",
-    "sqlite3": "^5.1.7"
+    "sqlite3": "^6.0.1"
   },
   "devDependencies": {
     "nodemon": "^3.1.10"
   },
   "name": "student_management",
   "version": "1.0.0",
-  "description": "Project Title: Student Management Web Application",
-  "main": "index.js",
+  "description": "Student and course records: a REST API with a simple dashboard",
+  "main": "src/server.js",
   "type": "module",
   "scripts": {
-    "start": "node src/app.js",
-    "dev": "nodemon src/app.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "seed": "node scripts/seed.js",
+    "test": "node --test tests/*.test.js"
   },
   "repository": {
     "type": "git",
@@ -32,5 +31,8 @@
   "bugs": {
     "url": "https://github.com/Niac04/Student_Management/issues"
   },
-  "homepage": "https://github.com/Niac04/Student_Management#readme"
+  "homepage": "https://github.com/Niac04/Student_Management#readme",
+  "engines": {
+    "node": ">=20.17"
+  }
 }

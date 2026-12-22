@@ -1,160 +1,118 @@
-Project Title: Student Management Web Application
+# Student Management
 
-Project Description
+Keep student and course records in one place. This project is a REST API built
+with Node.js and Express, with a simple dashboard on top that works on
+computers and phones.
 
-A backend RESTful API built with Node.js and Express.js for managing student records. Designed for learning CRUD operations, backend architecture, and team collaboration using Postman and GitHub.
+![The dashboard showing a register of students with search, a department filter, and buttons to manage courses, edit and delete](docs/screenshot.png)
 
-The application will handle operations like adding students, updating their information, retrieving their data, and deleting records. We plan to test all endpoints using Postman, since there won’t be a front-end for now.
+## What it can do
 
-Later on, we may add more features like course management and authentication as we improve.
+* Add, view, edit and delete students and courses
+* Search students by name, matric number, department or email
+* Filter students by department
+* Put students on courses, and see who is on each one
+* Check every entry and explain exactly what needs fixing
+* Refuse duplicate emails, matric numbers and course codes
+* Lock all records behind an API key
+* Email students when their record changes (optional)
 
-Features (Planned)
+## Run it
 
-Add new students (Create)
+You need [Node.js](https://nodejs.org) 20.17 or newer. There is no database to
+set up.
 
-View all students or a single student (Read)
-
-Update student details (Update)
-
-Delete student records (Delete)
-
-Search or filter students by name, matric number, or department
-
-Input validation and proper error handling
-
-Optional: Course management and basic admin authentication
-
-Tech Stack
-
-Backend: Node.js, Express.js
-
-Database: Initially in-memory or JSON file (we can upgrade to MongoDB later)
-
-Testing: Postman
-
-Version Control: Git and GitHub
-
-API Endpoints (Sample)
-
-Method Endpoint Description
-
-POST /api/students Add a new student
-GET /api/students Get all students
-GET /api/students/:id Get one student
-PUT /api/students/:id Update student info
-DELETE /api/students/:id Delete a student record
-
-(Optional later)
-| POST | /api/courses | Add a course |
-| GET | /api/courses | Get all courses |
-| POST | /api/courses/:courseId/enroll/:studentId | Enroll student to a course |
-
-Project Structure (Planned)
-
-student-management-api/
-│
-├── app.js # Main entry point
-├── package.json
-│
-├── config/
-│ └── db.js # Database setup (if we use MongoDB later)
-│
-├── controllers/
-│ ├── studentController.js
-│ └── courseController.js
-│
-├── routes/
-│ ├── studentRoutes.js
-│ └── courseRoutes.js
-│
-├── models/
-│ ├── studentModel.js
-│ └── courseModel.js
-│
-├── middleware/
-│ ├── errorHandler.js
-│ └── authMiddleware.js # For authentication (optional)
-│
-├── utils/
-│ └── validateInput.js
-│
-└── README.md
-
-Why We’re Building It
-
-To practice how to build and structure a real backend project.
-
-To understand how CRUD operations work in Node.js/Express.
-
-To get used to using Postman for API testing.
-
-To learn how to structure files and work as a team.
-
-To lay a foundation that can later connect to a frontend.
-
-Expected Outcome
-
-A working REST API for managing student records.
-
-Well-structured project with routes, controllers, and models.
-
-Documented endpoints on Postman.
-
-Team experience working on a real backend project.
-
-## Quick start (run locally)
-
-1. Copy `.env.example` to `.env` and fill values (MySQL must be reachable if using Sequelize):
-
-   - `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` should match your MySQL instance.
-
-2. Install dependencies:
-
-```powershell
+```bash
+git clone https://github.com/Niac04/Student_Management.git
+cd Student_Management
 npm install
+npm run seed
+npm start
 ```
 
-3. Start server (development):
+Then open http://localhost:5000
 
-```powershell
-npm run dev
-# or
-node src/app.js
+`npm run seed` adds a few made up students and courses so there is something to
+look at. Skip it to start empty.
+
+## Settings
+
+Everything is optional. Copy `.env.example` to `.env` and change what you need.
+
+| Setting | What it does |
+|---|---|
+| `PORT` | The port to run on. The default is 5000 |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Use MySQL instead of the built in SQLite file |
+| `API_KEY` | Locks all records. Requests must send it in the `x-api-key` header, and the dashboard asks for it |
+| `EMAIL_USER`, `EMAIL_PASS` | A Gmail address and app password for notification emails |
+
+> **Before putting this online, set `API_KEY`.** Without it, anyone who can
+> reach the address can read and change student records.
+
+## API
+
+Every address starts with `/api`. The older addresses without `/api` still work.
+
+| Method | Address | What it does |
+|---|---|---|
+| GET | `/students` | List students |
+| POST | `/students` | Add a student |
+| GET | `/students/:id` | Get one student |
+| PUT | `/students/:id` | Update a student |
+| DELETE | `/students/:id` | Delete a student |
+| GET | `/students/:id/courses` | List a student's courses |
+| GET | `/courses` | List courses |
+| POST | `/courses` | Add a course |
+| GET | `/courses/:id` | Get one course |
+| PUT | `/courses/:id` | Update a course |
+| DELETE | `/courses/:id` | Delete a course |
+| GET | `/courses/:id/students` | List the students on a course |
+| POST | `/courses/:courseId/enroll/:studentId` | Put a student on a course |
+| DELETE | `/courses/:courseId/enroll/:studentId` | Take a student off a course |
+
+Both lists accept `search`, `page` and `limit`. Students also accept
+`department`. For example: `/api/students?search=ada&page=1&limit=20`
+
+**Adding a student**
+
+```json
+{
+  "name": "Ada Obi",
+  "matricNumber": "SMS/26/008",
+  "age": 20,
+  "department": "Computer Science",
+  "email": "ada.obi@example.com"
+}
 ```
 
-The app listens on `PORT` (default 5000) and will attempt to connect and `sequelize.sync()` on startup.
+`matricNumber` is optional. To try every request, import
+`postman_collection.json` into Postman.
 
-## Testing with Postman
+## Run the tests
 
-- Import `postman_collection.json` from the repo root into Postman.
-- Set the collection/environment variable `baseUrl` to `http://localhost:5000`.
-- Use the Students and Courses folders to run the CRUD requests. After creating a resource copy the returned `id` into the `studentId` / `courseId` variable to test GET by id, PUT and DELETE.
+```bash
+npm test
+```
 
-Example endpoints:
+The tests use a temporary database, so your records are never touched.
 
-- GET /students
-- POST /students { name, age, department, email }
-- GET /students/:id
-- PUT /students/:id
-- DELETE /students/:id
+## Project structure
 
-## Notes & gotchas
+| Path | Purpose |
+|---|---|
+| `src/server.js` | Connects to the database, then starts the app |
+| `src/app.js` | Sets up Express, the dashboard and the routes |
+| `src/controllers/`, `src/routes/` | What each address does |
+| `src/models/` | Students, courses and enrolments |
+| `src/services/` | Notification emails |
+| `src/middleware/`, `src/utils/` | API key, errors, validation and search |
+| `public/` | The dashboard |
+| `tests/` | Automatic tests |
 
--Notes & Gotchas
+**Built with** Node.js, Express, Sequelize, SQLite or MySQL, and plain HTML, CSS
+and JavaScript.
 
-- This project uses Sequelize with MySQL by default. If MySQL isn’t available in your environment, the database layer can be switched to MongoDB with Mongoose — just ask.
-- A simple API key authentication** is implemented in `src/middleware/authMiddleware.js`. To enable it, set `API_KEY` in your `.env` file.
-- **Email functionality is powered by Nodemailer. To use it, set `EMAIL_USER` and `EMAIL_PASS` in your `.env` file.
+## Known limitations
 
-##  Email Notifications
-
-- The email helper is located at `src/utils/emailService.js`.
-- Emails are sent when a student is create, updated, or deleted — but only if `EMAIL_USER` and `EMAIL_PASS` are configured in `.env`.
-- The default behavior is "fire-and-forget" email errors are logged but do not affect API responses.
-
-- If you'd like to implement "retries or background queueing" a job queue (e.g., [Bull](https://optimalbits.github.io/bull/)) can be added.
-- Optional enhancements include:
-  - A Postman environment file for easier testing
-  - A basic CI test suite for automated checks
- 
-  - 
+* There is one shared API key, not a login for each person.
+* There is no limit on how often requests can be made.
